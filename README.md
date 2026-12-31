@@ -2,24 +2,24 @@ VoxFlow
 
 Developed by Maruf Khan
 
-Offline. Private. Your voice, converted into text.
+«Offline. Private. Your voice, converted into text.»
 
-VoxFlow is an Android voice-to-text application powered by TinyASR. It lets you turn your speech into text directly on your device, without relying on cloud transcription services.
+VoxFlow is an Android voice-to-text application powered by "TinyASR" (https://github.com/dkaraush/tinyasr). It converts your speech into text directly on your device, without relying on cloud transcription services.
 
-You can use its floating microphone to dictate text while using other applications.
+With its floating microphone, you can dictate text while using other applications.
 
 ---
 
 ✨ Features
 
-- Fully Offline: Transcribe speech directly on your device.
-- Floating Microphone: Access voice transcription from anywhere.
-- Multiple Models: Import and manage different speech recognition models.
-- Fast Transcription: Powered by the TinyASR native engine.
-- Privacy Focused: Your audio is processed locally.
-- Easy Copying: Copy your transcribed text with one tap.
-- Text Insertion: Insert transcribed text into supported text fields.
-- Customizable: Manage your models and application settings.
+- Fully Offline — Transcribe speech directly on your device.
+- Floating Microphone — Access voice transcription from anywhere.
+- Multiple Models — Import, manage, and switch between speech models.
+- Fast Transcription — Powered by the TinyASR native engine.
+- Privacy Focused — Your audio is processed locally.
+- Easy Copying — Copy transcripts with one tap.
+- Text Insertion — Insert text into supported text fields.
+- Customizable — Manage your models and application settings.
 
 ---
 
@@ -27,27 +27,27 @@ You can use its floating microphone to dictate text while using other applicatio
 
 1. Install VoxFlow
 
-Download and install the latest APK from the repository's Releases section.
+Download the latest APK from the official GitHub Releases page.
 
-"Download VoxFlow" (https://github.com/marufkhanop/VoxFlow/releases)
+"⬇️ Download VoxFlow" (https://github.com/marufkhanop/VoxFlow/releases)
 
-Open the application after installation.
+Install the APK and open the application.
 
 2. Download a Speech Model
 
-VoxFlow uses TinyASR models to recognize speech.
+VoxFlow uses TinyASR models to recognize speech. You need to import at least one compatible model before using transcription.
 
-You need to download a model before using transcription.
+You can find models from either of these sources:
 
-Official model repository:
-
-"Browse TinyASR Models on Hugging Face" (https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
-
-Choose a model according to the language you want to speak.
+Source| Description
+"Hugging Face — TinyASR Models" (https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)| Browse and download individual model files.
+"GitHub — TinyASR" (https://github.com/dkaraush/tinyasr)| Explore the original engine, model resources, and documentation.
 
 Which model should I download?
 
-Model| Languages
+Here are some common model packs:
+
+Model file| Supported languages
 "bn.tzf.gz"| Bengali
 "en-es-it-pt.tzf.gz"| English, Spanish, Italian, Portuguese
 "en-ru-uk.tzf.gz"| English, Russian, Ukrainian
@@ -60,15 +60,13 @@ Recommendation: If you primarily speak Bengali, start with "bn.tzf.gz".
 
 If you frequently speak English, choose a compatible English-containing model.
 
-The model repository contains additional language packs.
+There are more language packs available in the model repositories.
 
-"See all available models" (https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
-
-Important: Download the quantized runtime model from the "models" folder. Do not download training checkpoints (".safetensors"), configuration files, or tokenizer folders.
+Important: Download the quantized runtime models from the "models" directory. Do not download training checkpoints (".safetensors"), configuration files, or tokenizer folders.
 
 3. Import Your Model
 
-After downloading your model:
+After downloading a model:
 
 1. Open VoxFlow.
 2. Go to the Models section.
@@ -78,7 +76,7 @@ After downloading your model:
 6. Wait for the import to finish.
 7. Select your imported model as the active model.
 
-Your model is now ready to use.
+That's it! Your model is ready to use.
 
 «You only need to import a model once. You can keep multiple models and switch between them whenever you want.»
 
@@ -86,7 +84,7 @@ Your model is now ready to use.
 
 🎙️ How to Use VoxFlow
 
-Once a model is imported, you're ready to start.
+Once your model is imported, you're ready to start.
 
 Step 1 — Enable Permissions
 
@@ -94,53 +92,51 @@ Open the Permissions section inside VoxFlow.
 
 Enable the permissions required by the features you want to use:
 
-- Microphone access: Required for recording.
+- Microphone: Required for recording.
 - Display over other apps: Required for the floating microphone.
 - Notifications: Used to access and control the floating service.
-- Accessibility: Only required if you want to use the supported text insertion functionality.
+- Accessibility: Required only for supported text insertion functionality.
 
 Follow the instructions inside the application.
 
 Step 2 — Show the Floating Microphone
 
-You can activate the floating microphone from inside the application or through its notification.
+Activate the floating microphone from inside the application or through its notification.
 
-Once activated, a small microphone bubble will appear over other applications.
+A small microphone bubble will appear over other applications.
 
 You can drag it anywhere on your screen.
 
 Step 3 — Start Speaking
 
-Tap the floating microphone.
+1. Tap the floating microphone.
+2. It expands into a recording capsule.
+3. Speak naturally.
+4. When you're finished, choose an action:
 
-It will expand into a recording capsule.
-
-Speak naturally.
-
-When you're finished, you have two options:
-
-- Cancel (✕): Discard the recording.
-- Confirm (✓): Stop recording and start transcription.
+Button| Action
+✕ Cancel| Discard the recording.
+✓ Confirm| Stop recording and start transcription.
 
 Step 4 — Get Your Transcript
 
-VoxFlow processes your recording using the imported TinyASR model.
+VoxFlow processes your recording using the selected TinyASR model.
 
 Your speech is converted into text locally.
 
-Depending on your selected mode, you can:
+Depending on your selected output mode, you can:
 
 - Insert the transcription into a supported text field.
 - View the transcript in a floating text box.
 - Copy the entire transcription to your clipboard.
 
-That's it!
+That's it. Speak, confirm, and get your text!
 
 ---
 
 🔄 How VoxFlow Works
 
-Here is a simple overview of the transcription process:
+Here's a simple overview of the transcription process:
 
 flowchart TD
     A["Open VoxFlow"] --> B["Import TinyASR Model"]
@@ -156,7 +152,7 @@ flowchart TD
     J --> L["Floating Transcript Box"]
     J --> M["Copy Text"]
 
-The important thing: VoxFlow uses on-device speech recognition. Your recorded audio does not need to be sent to an online transcription service.
+The important thing: VoxFlow uses on-device speech recognition. Your audio does not need to be sent to an online transcription service.
 
 ---
 
@@ -168,18 +164,16 @@ You can:
 
 - Import additional models.
 - Switch between imported models.
-- View available models.
+- View your available models.
 - Remove models you no longer need.
 
-Different models support different languages. Make sure you select a model that supports the language you want to transcribe.
+Different models support different languages. Make sure your active model supports the language you want to transcribe.
 
-Do I need to rebuild the application when I download another model?
+Do I need to rebuild the application when downloading another model?
 
-No.
+No!
 
-The TinyASR engine is already integrated into VoxFlow.
-
-You can import compatible ".tzf" models without rebuilding the application or downloading another native engine.
+The TinyASR engine is already integrated into VoxFlow. You can import compatible model files without rebuilding the application or downloading another native engine.
 
 ---
 
@@ -187,10 +181,10 @@ You can import compatible ".tzf" models without rebuilding the application or do
 
 VoxFlow is designed for offline transcription.
 
-- Speech recognition runs locally.
+- Speech recognition runs locally on your device.
 - No cloud transcription account is required.
 - Imported models are stored on your device.
-- Your recordings are processed by the local engine.
+- Recordings are processed by the local engine.
 
 An internet connection may be needed to download the APK or speech models. After setup, transcription can work without an internet connection.
 
@@ -212,11 +206,11 @@ Make sure a compatible model is imported and selected.
 
 The model cannot be imported.
 
-Check that you downloaded a runtime model from the official TinyASR "models" directory. If necessary, extract the ".tzf.gz" archive before importing.
+Check that you downloaded a runtime model from the official TinyASR model resources. If necessary, extract the ".tzf.gz" archive before importing.
 
 The application is not inserting text.
 
-Check the relevant accessibility or insertion permissions. You can also use the floating transcript box and copy the text manually.
+Check the relevant accessibility or insertion permissions. Alternatively, use the floating transcript box and copy the text manually.
 
 ---
 
@@ -224,9 +218,10 @@ Check the relevant accessibility or insertion permissions. You can also use the 
 
 Resource| Link
 VoxFlow Repository| "GitHub" (https://github.com/marufkhanop/VoxFlow)
-Latest Releases| "Download" (https://github.com/marufkhanop/VoxFlow/releases)
+Latest Releases| "Download VoxFlow" (https://github.com/marufkhanop/VoxFlow/releases)
 TinyASR Models| "Hugging Face" (https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
-TinyASR Engine| "GitHub" (https://github.com/dkaraush/tinyasr)
+TinyASR Source & Model Resources| "GitHub" (https://github.com/dkaraush/tinyasr)
+TinyASR Live Demo| "Try Online" (https://dkaraush.github.io/tinyasr/web/)
 
 ---
 
@@ -234,14 +229,17 @@ TinyASR Engine| "GitHub" (https://github.com/dkaraush/tinyasr)
 
 Maruf Khan
 
-GitHub: "@marufkhanop" (https://github.com/marufkhanop)
+- GitHub: "@marufkhanop" (https://github.com/marufkhanop)
+- Project: "VoxFlow" (https://github.com/marufkhanop/VoxFlow)
 
-Project: VoxFlow
-
-For the latest source code, improvements, and application updates, visit the official repository:
-
-"github.com/marufkhanop/VoxFlow" (https://github.com/marufkhanop/VoxFlow)
+For the latest source code, improvements, and application updates, visit the official repository.
 
 ---
 
-VoxFlow — Simple voice-to-text, powered by your device.
+<p align="center">VoxFlow
+
+Simple voice-to-text, powered by your device.
+
+Made with care by Maruf Khan.
+
+</p>
