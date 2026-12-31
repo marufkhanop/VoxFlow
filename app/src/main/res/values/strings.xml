@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">VoxFlow</string>
+    <string name="accessibility_service_label">VoxFlow Text Insertion</string>
+    <string name="accessibility_service_description">Inserts offline dictated text into the currently focused editable field when you finish speaking. VoxFlow does not monitor screens, read passwords, or collect background events.</string>
+    <string name="fgs_special_use_explanation">Keeps the user-activated VoxFlow floating dictation bubble ready to restore from its notification when hidden, with no background audio capture or polling.</string>
+    <string name="notification_channel_name">VoxFlow Assistant</string>
+    <string name="notification_channel_description">Controls for the active VoxFlow floating voice assistant.</string>
+    <string name="notification_title_ready">VoxFlow is ready</string>
+    <string name="notification_desc_ready">Floating voice assistant is active.</string>
+    <string name="notification_desc_recording">Recording locally on device…</string>
+    <string name="notification_desc_processing">Transcribing locally on device…</string>
+    <string name="notification_action_show_bubble">Show Bubble</string>
+    <string name="notification_action_stop">Stop Assistant</string>
+    <string name="overlay_cd_mic_bubble">Start VoxFlow voice dictation</string>
+    <string name="overlay_cd_cancel">Cancel recording</string>
+    <string name="overlay_cd_confirm">Stop recording and transcribe</string>
+    <string name="overlay_cd_processing">Processing audio offline</string>
+    <string name="overlay_cd_hide">Hide floating bubble</string>
+    <string name="overlay_cd_close_transcript">Close transcript box</string>
+    <string name="overlay_cd_copy_transcript">Copy transcript</string>
+    <string name="overlay_cd_drag_recording">Drag recording pill</string>
+    <string name="overlay_cd_drag_transcript">Drag transcript box</string>
+    <string name="overlay_transcript_title">Transcript</string>
+    <string name="overlay_transcript_copied">Copied to clipboard</string>
+</resources>

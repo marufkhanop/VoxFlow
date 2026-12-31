@@ -1,0 +1,6 @@
+{
+  "name": "VoxFlow",
+  "description": "Offline on-device floating voice-to-text assistant powered by TinyASR and Silero VAD.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
