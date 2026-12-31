@@ -1,6 +1,6 @@
 # VoxFlow
 
-**Developed by Maruf Khan**
+**Developed by Maruf Khan X Ai Studio**
 
 > Offline. Private. Your voice, converted into text.
 
