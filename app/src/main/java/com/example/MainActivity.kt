@@ -5,6 +5,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -41,10 +49,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.feature.VoxFlowViewModel
@@ -54,6 +62,7 @@ import com.example.feature.models.ModelsScreen
 import com.example.feature.permissions.PermissionsScreen
 import com.example.feature.settings.SettingsScreen
 import com.example.ui.theme.VoxFlowTheme
+import kotlinx.coroutines.launch
 
 enum class VoxDestination(
     val label: String,
@@ -65,6 +74,13 @@ enum class VoxDestination(
     HISTORY("History", Icons.Rounded.History, Icons.Outlined.History),
     SETTINGS("Settings", Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
+
+private val NavEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+
+private data class NavKey(
+    val tab: VoxDestination,
+    val showPermissions: Boolean,
+)
 
 class MainActivity : ComponentActivity() {
     private val viewModel: VoxFlowViewModel by viewModels()
@@ -183,67 +199,96 @@ private fun VoxFlowApp(
                             .fillMaxHeight()
                             .widthIn(max = 680.dp),
                     ) {
-                        if (showPermissions) {
-                            PermissionsScreen(
-                                permissions = permissions,
-                                onRefreshPermissions = viewModel::refreshPermissions,
-                                onBack = { showPermissions = false },
-                            )
-                        } else {
-                            when (currentTab) {
-                                VoxDestination.HOME -> HomeScreen(
-                                    assistantState = assistantState,
-                                    engineStatus = engineStatus,
+                        AnimatedContent(
+                            targetState = NavKey(currentTab, showPermissions),
+                            transitionSpec = {
+                                val fadeSpec = tween<Float>(durationMillis = 190, easing = NavEase)
+                                val slideSpec = tween<IntOffset>(durationMillis = 220, easing = NavEase)
+                                when {
+                                    targetState.showPermissions && !initialState.showPermissions -> {
+                                        (slideInHorizontally(slideSpec) { it / 6 } + fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(slideSpec) { -it / 10 } + fadeOut(fadeSpec))
+                                    }
+                                    !targetState.showPermissions && initialState.showPermissions -> {
+                                        (slideInHorizontally(slideSpec) { -it / 10 } + fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(slideSpec) { it / 6 } + fadeOut(fadeSpec))
+                                    }
+                                    targetState.tab.ordinal > initialState.tab.ordinal -> {
+                                        (slideInHorizontally(slideSpec) { it / 14 } + fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(slideSpec) { -it / 14 } + fadeOut(fadeSpec))
+                                    }
+                                    else -> {
+                                        (slideInHorizontally(slideSpec) { -it / 14 } + fadeIn(fadeSpec)) togetherWith
+                                            (slideOutHorizontally(slideSpec) { it / 14 } + fadeOut(fadeSpec))
+                                    }
+                                }
+                            },
+                            label = "vox_nav_transition",
+                        ) { nav ->
+                            if (nav.showPermissions) {
+                                PermissionsScreen(
                                     permissions = permissions,
-                                    models = models,
-                                    onStartFloatingAssistant = {
-                                        viewModel.startFloatingAssistant(onMoveToBackground)
-                                    },
-                                    onActivateNotificationOnly = viewModel::activateNotificationOnly,
-                                    onShowBubble = viewModel::showBubble,
-                                    onStopAssistant = viewModel::stopAssistant,
-                                    onOpenPermissions = { showPermissions = true },
-                                    onOpenModels = { currentTab = VoxDestination.MODELS },
-                                    onOpenSettings = { currentTab = VoxDestination.SETTINGS },
+                                    onRefreshPermissions = viewModel::refreshPermissions,
+                                    onBack = { showPermissions = false },
                                 )
+                            } else {
+                                when (nav.tab) {
+                                    VoxDestination.HOME -> HomeScreen(
+                                        assistantState = assistantState,
+                                        engineStatus = engineStatus,
+                                        permissions = permissions,
+                                        models = models,
+                                        onStartFloatingAssistant = {
+                                            viewModel.startFloatingAssistant(onMoveToBackground)
+                                        },
+                                        onActivateNotificationOnly = viewModel::activateNotificationOnly,
+                                        onShowBubble = viewModel::showBubble,
+                                        onStopAssistant = viewModel::stopAssistant,
+                                        onOpenPermissions = { showPermissions = true },
+                                        onOpenModels = { currentTab = VoxDestination.MODELS },
+                                        onOpenSettings = { currentTab = VoxDestination.SETTINGS },
+                                        onSelectLanguage = viewModel::selectModelLanguage,
+                                    )
 
-                                VoxDestination.MODELS -> ModelsScreen(
-                                    models = models,
-                                    engineStatus = engineStatus,
-                                    isImporting = isImporting,
-                                    onImportFile = viewModel::importFile,
-                                    onReplaceFile = viewModel::replaceModelFile,
-                                    onActivate = viewModel::activateModel,
-                                    onDeactivate = viewModel::deactivateModel,
-                                    onDelete = viewModel::deleteModel,
-                                )
+                                    VoxDestination.MODELS -> ModelsScreen(
+                                        models = models,
+                                        engineStatus = engineStatus,
+                                        isImporting = isImporting,
+                                        onImportFile = viewModel::importFile,
+                                        onReplaceFile = viewModel::replaceModelFile,
+                                        onActivate = viewModel::activateModel,
+                                        onDeactivate = viewModel::deactivateModel,
+                                        onDelete = viewModel::deleteModel,
+                                        onSelectLanguage = viewModel::selectModelLanguage,
+                                    )
 
-                                VoxDestination.HISTORY -> HistoryScreen(
-                                    items = transcriptions,
-                                    searchQuery = searchQuery,
-                                    saveHistoryEnabled = settings.saveHistoryEnabled,
-                                    onSearchChange = viewModel::updateSearchQuery,
-                                    onDeleteItem = viewModel::deleteTranscription,
-                                    onClearAll = viewModel::clearAllHistory,
-                                    onCopiedMessage = { msg ->
-                                        uiScope.launch { snackbarHostState.showSnackbar(msg) }
-                                    },
-                                )
+                                    VoxDestination.HISTORY -> HistoryScreen(
+                                        items = transcriptions,
+                                        searchQuery = searchQuery,
+                                        saveHistoryEnabled = settings.saveHistoryEnabled,
+                                        onSearchChange = viewModel::updateSearchQuery,
+                                        onDeleteItem = viewModel::deleteTranscription,
+                                        onClearAll = viewModel::clearAllHistory,
+                                        onCopiedMessage = { msg ->
+                                            uiScope.launch { snackbarHostState.showSnackbar(msg) }
+                                        },
+                                    )
 
-                                VoxDestination.SETTINGS -> SettingsScreen(
-                                    settings = settings,
-                                    engineStatus = engineStatus,
-                                    onThemeChange = viewModel::setThemeMode,
-                                    onTranscriptionModeChange = viewModel::setTranscriptionMode,
-                                    onBubbleSizeChange = viewModel::setBubbleSizeDp,
-                                    onResetBubblePosition = viewModel::resetBubblePosition,
-                                    onAnimationIntensityChange = viewModel::setAnimationIntensity,
-                                    onWaveformSensitivityChange = viewModel::setWaveformSensitivity,
-                                    onHapticChange = viewModel::setHapticFeedback,
-                                    onAudioFeedbackChange = viewModel::setAudioFeedback,
-                                    onSaveHistoryChange = viewModel::setSaveHistory,
-                                    onClipboardFallbackChange = viewModel::setClipboardFallback,
-                                )
+                                    VoxDestination.SETTINGS -> SettingsScreen(
+                                        settings = settings,
+                                        engineStatus = engineStatus,
+                                        onThemeChange = viewModel::setThemeMode,
+                                        onTranscriptionModeChange = viewModel::setTranscriptionMode,
+                                        onBubbleSizeChange = viewModel::setBubbleSizeDp,
+                                        onResetBubblePosition = viewModel::resetBubblePosition,
+                                        onAnimationIntensityChange = viewModel::setAnimationIntensity,
+                                        onWaveformSensitivityChange = viewModel::setWaveformSensitivity,
+                                        onHapticChange = viewModel::setHapticFeedback,
+                                        onAudioFeedbackChange = viewModel::setAudioFeedback,
+                                        onSaveHistoryChange = viewModel::setSaveHistory,
+                                        onClipboardFallbackChange = viewModel::setClipboardFallback,
+                                    )
+                                }
                             }
                         }
                     }

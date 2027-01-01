@@ -316,7 +316,7 @@ fun SettingsScreen(
                 }
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
-                    text = "Speech engine uses upstream dkaraush/tinyasr (ARM64) integrated following ampl0/tinyasr under GPL-3.0-or-later. See LICENSE_NOTICES.md.",
+                    text = "Speech engine uses upstream dkaraush/tinyasr v10 (ARM64, Apache-2.0) supporting TZF1–TZF7, Zipformer, Zapformer, and Silero VAD v5/v6. See LICENSE_NOTICES.md.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

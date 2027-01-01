@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
@@ -198,11 +199,27 @@ class FloatingOverlayController(
     private val onConfirmRecording: () -> Unit,
     private val onHideBubble: () -> Unit,
     private val onCloseTranscriptBox: () -> Unit,
+    private val onSelectModel: (Long) -> Unit = {},
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressTimeoutMs = ViewConfiguration.getLongPressTimeout().toLong()
     private val easeOutCurve = PathInterpolator(0.22f, 1f, 0.36f, 1f)
+    private var lastMenuDismissUptimeMs = 0L
+    private val modelMenuController = FloatingModelMenuController(
+        context = context,
+        windowManager = windowManager,
+        preferences = preferences,
+        onSelectModel = { modelId ->
+            lastMenuDismissUptimeMs = SystemClock.uptimeMillis()
+            onSelectModel(modelId)
+        },
+        onDismissed = {
+            lastMenuDismissUptimeMs = SystemClock.uptimeMillis()
+        },
+    )
+    private var availableModels: List<FloatingModelMenuItem> = emptyList()
 
     private var rootContainer: FrameLayout? = null
     private var bubbleCluster: FrameLayout? = null
@@ -240,6 +257,10 @@ class FloatingOverlayController(
     val currentMode: OverlayVisualMode get() = mode
     val isVisible: Boolean get() = isAttached && mode != OverlayVisualMode.HIDDEN
 
+    fun updateModelMenuItems(items: List<FloatingModelMenuItem>) = mainHandler.post {
+        availableModels = items
+    }
+
     fun showIdle() = mainHandler.post {
         mainHandler.removeCallbacks(errorRecoverRunnable)
         ensureAttached()
@@ -248,24 +269,28 @@ class FloatingOverlayController(
 
     fun showRecording() = mainHandler.post {
         mainHandler.removeCallbacks(errorRecoverRunnable)
+        modelMenuController.dismiss(animate = false)
         ensureAttached()
         transitionTo(OverlayVisualMode.RECORDING_PILL)
     }
 
     fun showProcessing() = mainHandler.post {
         mainHandler.removeCallbacks(errorRecoverRunnable)
+        modelMenuController.dismiss(animate = false)
         ensureAttached()
         transitionTo(OverlayVisualMode.PROCESSING)
     }
 
     fun showTranscriptBox(text: String) = mainHandler.post {
         mainHandler.removeCallbacks(errorRecoverRunnable)
+        modelMenuController.dismiss(animate = false)
         ensureAttached()
         transcriptTextView?.text = text
         transitionTo(OverlayVisualMode.TRANSCRIPT_BOX)
     }
 
     fun showError(message: String) = mainHandler.post {
+        modelMenuController.dismiss(animate = false)
         ensureAttached()
         transitionTo(OverlayVisualMode.ERROR)
         showTransientMessage(message)
@@ -275,7 +300,7 @@ class FloatingOverlayController(
 
     fun updateWaveform(snapshot: WaveformSnapshot) = mainHandler.post {
         if (mode == OverlayVisualMode.RECORDING_PILL) {
-            waveformView?.updateBars(snapshot.bars)
+            waveformView?.updateBars(snapshot.bars, snapshot.normalizedAmplitude)
         }
     }
 
@@ -299,6 +324,7 @@ class FloatingOverlayController(
 
     fun onConfigurationChanged() = mainHandler.post {
         if (!isAttached) return@post
+        modelMenuController.dismiss(animate = false)
         val params = layoutParams ?: return@post
         val root = rootContainer ?: return@post
         val settings = preferences.settings.value
@@ -332,6 +358,7 @@ class FloatingOverlayController(
     fun hide() = mainHandler.post {
         mainHandler.removeCallbacks(hideBannerRunnable)
         mainHandler.removeCallbacks(errorRecoverRunnable)
+        modelMenuController.dismiss(animate = false)
         morphAnimator?.cancel()
         morphAnimator = null
         waveformView?.reset()
@@ -456,6 +483,7 @@ class FloatingOverlayController(
             contentDescription = context.getString(R.string.overlay_cd_cancel)
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f))
+            attachPressScale(this)
             setOnClickListener {
                 triggerHaptic(it)
                 onCancelRecording()
@@ -463,9 +491,9 @@ class FloatingOverlayController(
         }
 
         val wave = AudioWaveformView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(0, dp(30f), 1f).apply {
-                marginStart = dp(4f)
-                marginEnd = dp(4f)
+            layoutParams = LinearLayout.LayoutParams(0, dp(40f), 1f).apply {
+                marginStart = dp(2f)
+                marginEnd = dp(2f)
             }
         }
         waveformView = wave
@@ -478,6 +506,7 @@ class FloatingOverlayController(
             contentDescription = context.getString(R.string.overlay_cd_confirm)
             setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
             layoutParams = LinearLayout.LayoutParams(dp(48f), dp(48f))
+            attachPressScale(this)
             setOnClickListener {
                 triggerHaptic(it)
                 onConfirmRecording()
@@ -822,7 +851,8 @@ class FloatingOverlayController(
 
     /**
      * Free-position dragging with zero edge snapping on the capsule itself.
-     * Supports tap-to-record in IDLE_BUBBLE and drag-anywhere in IDLE_BUBBLE / PROCESSING / ERROR.
+     * Supports tap-to-record, long-press dynamic model switcher menu, and drag-anywhere
+     * in IDLE_BUBBLE / PROCESSING / ERROR.
      * (RECORDING_PILL dragging is intercepted by [recordingRow] so taps on Cancel/Confirm stay crisp.)
      */
     @SuppressLint("ClickableViewAccessibility")
@@ -830,6 +860,29 @@ class FloatingOverlayController(
         var touchDownX = 0f
         var touchDownY = 0f
         var isDragging = false
+        var longPressTriggered = false
+        var menuWasOpenOnDown = false
+
+        val longPressRunnable = Runnable {
+            if (!isDragging && mode == OverlayVisualMode.IDLE_BUBBLE && isAttached) {
+                longPressTriggered = true
+                if (animationsEnabled()) {
+                    targetCapsule.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(120L)
+                        .setInterpolator(easeOutCurve)
+                        .start()
+                } else {
+                    targetCapsule.scaleX = 1f
+                    targetCapsule.scaleY = 1f
+                }
+                if (preferences.settings.value.hapticFeedbackEnabled) {
+                    targetCapsule.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+                openModelMenuFromBubble()
+            }
+        }
 
         targetCapsule.setOnTouchListener { view, event ->
             val canDrag = mode == OverlayVisualMode.IDLE_BUBBLE ||
@@ -842,14 +895,26 @@ class FloatingOverlayController(
                     touchDownX = event.rawX
                     touchDownY = event.rawY
                     isDragging = false
+                    longPressTriggered = false
+                    menuWasOpenOnDown = modelMenuController.isVisible ||
+                        (SystemClock.uptimeMillis() - lastMenuDismissUptimeMs < 220L)
+                    if (modelMenuController.isVisible) {
+                        modelMenuController.dismiss(animate = true, notifyCallback = true)
+                    }
                     beginDragSession()
-                    if (mode == OverlayVisualMode.IDLE_BUBBLE && animationsEnabled()) {
-                        view.animate()
-                            .scaleX(0.94f)
-                            .scaleY(0.94f)
-                            .setDuration(90L)
-                            .setInterpolator(easeOutCurve)
-                            .start()
+                    if (mode == OverlayVisualMode.IDLE_BUBBLE) {
+                        mainHandler.removeCallbacks(longPressRunnable)
+                        if (!menuWasOpenOnDown) {
+                            mainHandler.postDelayed(longPressRunnable, longPressTimeoutMs)
+                        }
+                        if (animationsEnabled()) {
+                            view.animate()
+                                .scaleX(0.94f)
+                                .scaleY(0.94f)
+                                .setDuration(90L)
+                                .setInterpolator(easeOutCurve)
+                                .start()
+                        }
                     }
                     true
                 }
@@ -857,8 +922,9 @@ class FloatingOverlayController(
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - touchDownX
                     val dy = event.rawY - touchDownY
-                    if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
+                    if (!isDragging && !longPressTriggered && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         isDragging = true
+                        mainHandler.removeCallbacks(longPressRunnable)
                     }
                     if (isDragging) {
                         performDragMove(dx, dy)
@@ -867,6 +933,7 @@ class FloatingOverlayController(
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    mainHandler.removeCallbacks(longPressRunnable)
                     if (animationsEnabled()) {
                         view.animate()
                             .scaleX(1f)
@@ -880,17 +947,41 @@ class FloatingOverlayController(
                     }
                     if (isDragging) {
                         finishDragSession()
-                    } else if (event.actionMasked == MotionEvent.ACTION_UP && mode == OverlayVisualMode.IDLE_BUBBLE) {
+                    } else if (
+                        !longPressTriggered &&
+                        !menuWasOpenOnDown &&
+                        event.actionMasked == MotionEvent.ACTION_UP &&
+                        mode == OverlayVisualMode.IDLE_BUBBLE
+                    ) {
                         triggerHaptic(view)
                         onStartRecording()
                     }
                     isDragging = false
+                    longPressTriggered = false
+                    menuWasOpenOnDown = false
                     true
                 }
 
                 else -> false
             }
         }
+    }
+
+    private fun openModelMenuFromBubble() {
+        val params = layoutParams ?: return
+        val bubblePx = dp(preferences.settings.value.bubbleSizeDp)
+        val bounds = computeSafeBounds()
+        // Anchor precisely to the circular microphone bubble inside bubbleCluster (below closeSlotTopPadPx)
+        val anchorX = params.x
+        val anchorY = params.y + closeSlotTopPadPx
+        modelMenuController.show(
+            items = availableModels,
+            anchorX = anchorX,
+            anchorY = anchorY,
+            anchorWidth = bubblePx,
+            anchorHeight = bubblePx,
+            bounds = bounds,
+        )
     }
 
     private fun transitionTo(next: OverlayVisualMode) {
@@ -970,14 +1061,14 @@ class FloatingOverlayController(
 
         val targetWidth = when (next) {
             OverlayVisualMode.IDLE_BUBBLE -> bubblePx
-            OverlayVisualMode.RECORDING_PILL -> dp(220f)
+            OverlayVisualMode.RECORDING_PILL -> dp(228f)
             OverlayVisualMode.PROCESSING -> dp(84f)
             OverlayVisualMode.ERROR -> dp(64f)
             else -> return
         }
         val targetHeight = when (next) {
             OverlayVisualMode.IDLE_BUBBLE -> bubblePx
-            OverlayVisualMode.RECORDING_PILL -> dp(52f)
+            OverlayVisualMode.RECORDING_PILL -> dp(54f)
             OverlayVisualMode.PROCESSING -> dp(48f)
             OverlayVisualMode.ERROR -> dp(48f)
             else -> return
@@ -1111,8 +1202,8 @@ class FloatingOverlayController(
                 (bubblePx + closeSlotEndPadPx) to (bubblePx + closeSlotTopPadPx)
 
             OverlayVisualMode.RECORDING_PILL -> {
-                val w = capsule?.width?.takeIf { it > 0 } ?: dp(220f)
-                val h = capsule?.height?.takeIf { it > 0 } ?: dp(52f)
+                val w = capsule?.width?.takeIf { it > 0 } ?: dp(228f)
+                val h = capsule?.height?.takeIf { it > 0 } ?: dp(54f)
                 w to h
             }
 
@@ -1173,6 +1264,34 @@ class FloatingOverlayController(
     private fun focusableTranscriptFlags(): Int =
         WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachPressScale(button: View) {
+        button.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> if (animationsEnabled()) {
+                    v.animate()
+                        .scaleX(0.88f)
+                        .scaleY(0.88f)
+                        .setDuration(75L)
+                        .setInterpolator(easeOutCurve)
+                        .start()
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (animationsEnabled()) {
+                    v.animate()
+                        .scaleX(1f)
+                        .scaleY(1f)
+                        .setDuration(140L)
+                        .setInterpolator(easeOutCurve)
+                        .start()
+                } else {
+                    v.scaleX = 1f
+                    v.scaleY = 1f
+                }
+            }
+            false // Never consume — let click listener and parent drag interceptor run normally
+        }
+    }
 
     private fun triggerHaptic(view: View) {
         if (preferences.settings.value.hapticFeedbackEnabled) {

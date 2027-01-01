@@ -20,8 +20,12 @@ class ModelValidatorTest {
     fun classifiesFilesProperly() {
         assertEquals(ModelFileType.SPEECH_MODEL, ModelValidator.classifyByName("tinyasr_en_v7.tzf"))
         assertEquals(ModelFileType.SPEECH_MODEL, ModelValidator.classifyByName("es.tzf.gz"))
+        assertEquals(ModelFileType.SPEECH_MODEL, ModelValidator.classifyByName("bn.tzf.gz"))
+        assertEquals(ModelFileType.SPEECH_MODEL, ModelValidator.classifyByName("gu-bn-pa-si-or-as.tzf.gz"))
         assertEquals(ModelFileType.VAD_MODEL, ModelValidator.classifyByName("silero_vad.onnx"))
+        assertEquals(ModelFileType.VAD_MODEL, ModelValidator.classifyByName("silero_vad.onnx.gz"))
         assertEquals(ModelFileType.RUNTIME_DEPENDENCY, ModelValidator.classifyByName("tinylid.bin"))
+        assertEquals(ModelFileType.RUNTIME_DEPENDENCY, ModelValidator.classifyByName("punct.tpar"))
     }
 
     @Test
@@ -29,6 +33,10 @@ class ModelValidatorTest {
         assertEquals("English", ModelValidator.detectLanguageFromName("tinyasr_en_int4.tzf"))
         assertEquals("Spanish", ModelValidator.detectLanguageFromName("zipformer-es.tzf.gz"))
         assertEquals("Japanese", ModelValidator.detectLanguageFromName("ja.tzf"))
+        assertEquals("Bengali", ModelValidator.detectLanguageFromName("bn.tzf"))
+        assertEquals("Bengali", ModelValidator.detectLanguageFromName("bn.tzf.gz"))
+        assertEquals("Arabic", ModelValidator.detectLanguageFromName("ar.tzf.gz"))
+        assertTrue(ModelValidator.detectLanguageFromName("gu-bn-pa-si-or-as.tzf.gz").contains("Bengali"))
     }
 
     @Test

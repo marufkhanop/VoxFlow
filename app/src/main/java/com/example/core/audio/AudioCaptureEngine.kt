@@ -169,10 +169,12 @@ class AudioCaptureEngine(
 
                     val rms = sqrt(sumSquares / read).toFloat()
                     val gated = if (rms < NOISE_FLOOR) 0f else (rms - NOISE_FLOOR) / (1f - NOISE_FLOOR)
-                    val scaled = (gated * 4.2f * sensitivityProvider()).coerceIn(0f, 1f)
+                    // Perceptual curve keeps soft/normal speech (~0.02–0.08 RMS) visibly reactive without altering raw PCM
+                    val perceptual = sqrt(gated * 10.5f).coerceIn(0f, 1.25f)
+                    val scaled = (perceptual * sensitivityProvider()).coerceIn(0f, 1f)
 
-                    // Fast attack, smooth decay for crisp iOS-like acoustic feel
-                    val alpha = if (scaled > smoothedAmplitude) 0.58f else 0.22f
+                    // Crisp syllable attack and fluid decay
+                    val alpha = if (scaled > smoothedAmplitude) 0.72f else 0.26f
                     smoothedAmplitude += alpha * (scaled - smoothedAmplitude)
 
                     // Shift bar ring history and emit snapshot on a light cadence (~25-30 Hz)
@@ -285,7 +287,7 @@ class AudioCaptureEngine(
         const val SAMPLE_RATE = 16_000
         private const val READ_FRAME_SAMPLES = 512 // 32 ms @ 16 kHz
         private const val MAX_SAMPLES = SAMPLE_RATE * 120 // 2 minutes max buffer guard
-        private const val NOISE_FLOOR = 0.015f
+        private const val NOISE_FLOOR = 0.005f
     }
 }
 

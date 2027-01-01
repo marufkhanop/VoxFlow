@@ -32,22 +32,67 @@ object ModelValidator {
         "ar" to "Arabic",
         "hi" to "Hindi",
         "bn" to "Bengali",
+        "bangla" to "Bengali",
+        "bengali" to "Bengali",
+        "gu" to "Gujarati",
+        "pa" to "Punjabi",
+        "si" to "Sinhala",
+        "or" to "Odia",
+        "as" to "Assamese",
+        "mr" to "Marathi",
+        "ur" to "Urdu",
+        "ta" to "Tamil",
+        "te" to "Telugu",
+        "kn" to "Kannada",
+        "ml" to "Malayalam",
         "zh" to "Chinese",
+        "yue" to "Cantonese",
         "ja" to "Japanese",
         "ko" to "Korean",
         "vi" to "Vietnamese",
         "th" to "Thai",
+        "lo" to "Lao",
+        "my" to "Burmese",
+        "km" to "Khmer",
         "id" to "Indonesian",
+        "ms" to "Malay",
         "fa" to "Persian",
         "he" to "Hebrew",
+        "am" to "Amharic",
+        "ku" to "Kurdish",
         "sv" to "Swedish",
         "da" to "Danish",
         "fi" to "Finnish",
         "no" to "Norwegian",
+        "is" to "Icelandic",
+        "af" to "Afrikaans",
         "cs" to "Czech",
+        "sk" to "Slovak",
         "ro" to "Romanian",
+        "sq" to "Albanian",
         "hu" to "Hungarian",
+        "et" to "Estonian",
         "el" to "Greek",
+        "bg" to "Bulgarian",
+        "sr" to "Serbian",
+        "hr" to "Croatian",
+        "bs" to "Bosnian",
+        "sl" to "Slovenian",
+        "mk" to "Macedonian",
+        "be" to "Belarusian",
+        "lt" to "Lithuanian",
+        "lv" to "Latvian",
+        "az" to "Azerbaijani",
+        "uz" to "Uzbek",
+        "kk" to "Kazakh",
+        "ky" to "Kyrgyz",
+        "tg" to "Tajik",
+        "tk" to "Turkmen",
+        "mn" to "Mongolian",
+        "tt" to "Tatar",
+        "ba" to "Bashkir",
+        "ka" to "Georgian",
+        "hy" to "Armenian",
         "multi" to "Multilingual",
         "universal" to "Multilingual",
     )
@@ -62,12 +107,12 @@ object ModelValidator {
     }
 
     fun classifyByName(fileName: String): ModelFileType {
-        val lower = fileName.lowercase(Locale.ROOT)
+        val lower = fileName.lowercase(Locale.ROOT).removeSuffix(".gz")
         return when {
-            lower.endsWith(".tzf") || lower.endsWith(".tzf.gz") -> ModelFileType.SPEECH_MODEL
+            lower.endsWith(".tzf") -> ModelFileType.SPEECH_MODEL
             lower.contains("silero") && lower.endsWith(".onnx") -> ModelFileType.VAD_MODEL
             lower.contains("vad") && lower.endsWith(".onnx") -> ModelFileType.VAD_MODEL
-            lower.endsWith(".onnx") || lower.endsWith(".bin") -> ModelFileType.RUNTIME_DEPENDENCY
+            lower.endsWith(".onnx") || lower.endsWith(".bin") || lower.endsWith(".tpar") -> ModelFileType.RUNTIME_DEPENDENCY
             else -> ModelFileType.RUNTIME_DEPENDENCY
         }
     }
@@ -93,17 +138,18 @@ object ModelValidator {
             input.read(header)
         }
 
+        val baseLower = lower.removeSuffix(".gz")
         return when {
-            lower.endsWith(".tzf") || lower.endsWith(".tzf.gz") -> validateTzf(header, size, originalFileName)
-            lower.endsWith(".onnx") -> validateOnnx(header, size, originalFileName, type)
-            lower.endsWith(".bin") -> validateBinaryDependency(header, size, originalFileName)
+            baseLower.endsWith(".tzf") -> validateTzf(header, size, originalFileName)
+            baseLower.endsWith(".onnx") -> validateOnnx(header, size, originalFileName, type)
+            baseLower.endsWith(".bin") || baseLower.endsWith(".tpar") -> validateBinaryDependency(header, size, originalFileName)
             else -> ValidationResult(
                 modelType = ModelFileType.RUNTIME_DEPENDENCY,
                 displayName = cleanDisplayName(originalFileName),
                 language = "Not applicable",
                 formatVersion = "Unrecognized",
                 status = CompatibilityStatus.INCOMPATIBLE,
-                details = "Unsupported extension. Expected a TinyASR .tzf/.tzf.gz model, silero_vad.onnx, or tinylid.bin dependency.",
+                details = "Unsupported extension. Expected a TinyASR .tzf/.tzf.gz model, silero_vad.onnx(.gz), or tinylid.bin(.gz).",
             )
         }
     }
@@ -144,7 +190,7 @@ object ModelValidator {
                     language = language,
                     formatVersion = magicTag,
                     status = CompatibilityStatus.COMPATIBLE,
-                    details = "Valid TinyASR header ($magicTag). Ready for native TinyASR engine loading once libtinyasr_jni.so is installed.",
+                    details = "Valid TinyASR $magicTag pack (Zipformer & Zapformer supported by TinyASR v10).",
                 )
             } else {
                 ValidationResult(
@@ -153,7 +199,7 @@ object ModelValidator {
                     language = language,
                     formatVersion = magicTag,
                     status = CompatibilityStatus.WARNING,
-                    details = "Valid header ($magicTag), but file is unusually small (${size} bytes). Verify the model pack finished downloading.",
+                    details = "Valid header ($magicTag), but file is unusually small ($size bytes). Verify the download completed.",
                 )
             }
         }
@@ -231,7 +277,7 @@ object ModelValidator {
                 language = "Language-agnostic",
                 formatVersion = "ONNX Proto",
                 status = CompatibilityStatus.COMPATIBLE,
-                details = "Silero VAD ONNX header validated. Ready for voice-activity detection when native runtime is linked.",
+                details = "Silero VAD ONNX validated (v5 and v6 supported by TinyASR v10).",
             )
             else -> ValidationResult(
                 modelType = type,
@@ -302,10 +348,12 @@ object ModelValidator {
             .removePrefix("tinyasr")
             .removePrefix("zipformer")
         val tokens = base.split('_', '-', '.', ' ').filter { it.isNotBlank() }
-        for (token in tokens) {
-            KNOWN_LANGUAGES[token]?.let { return it }
+        val matched = tokens.mapNotNull { KNOWN_LANGUAGES[it] }.distinct()
+        return if (matched.isEmpty()) {
+            "Unspecified (inspect metadata)"
+        } else {
+            matched.joinToString(", ")
         }
-        return "Unspecified (inspect metadata)"
     }
 
     fun cleanDisplayName(fileName: String): String {

@@ -30,4 +30,14 @@ class TinyAsrJsonParserTest {
         assertEquals("", TinyAsrSpeechEngine.parseWordsJson(""))
         assertEquals("", TinyAsrSpeechEngine.parseWordsJson("[]"))
     }
+
+    @Test
+    fun resolvesSingleLanguageSafely() {
+        assertEquals("bn", TinyAsrSpeechEngine.resolveBestLanguage(listOf("bn"), null))
+        assertEquals("bn", TinyAsrSpeechEngine.resolveBestLanguage(listOf("bn"), "en"))
+        assertEquals("bn", TinyAsrSpeechEngine.resolveBestLanguage(listOf("gu", "bn", "pa"), "bn"))
+        assertEquals("gu", TinyAsrSpeechEngine.resolveBestLanguage(listOf("gu", "bn", "pa"), "BN_INVALID"))
+        assertEquals("bn", TinyAsrSpeechEngine.resolveBestLanguage(listOf("gu", "bn", "pa"), "BN"))
+        assertEquals("", TinyAsrSpeechEngine.resolveBestLanguage(emptyList(), "bn"))
+    }
 }

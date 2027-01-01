@@ -95,4 +95,46 @@ class VoxFlowPreferencesAndStateTest {
         assertEquals(300, restored.first)
         assertEquals(700, restored.second)
     }
+
+    @Test
+    fun overlayModelMenuMathStaysWithinSafeBounds() {
+        val bounds = com.example.service.floating.OverlayPositionMath.SafeBounds(
+            minX = 24,
+            minY = 96,
+            maxX = 1056,
+            maxY = 2280,
+        )
+
+        // Bubble near bottom-right should open menu ABOVE and align RIGHT edge cleanly
+        val bottomRight = com.example.service.floating.OverlayModelMenuMath.computePlacement(
+            anchorX = 880,
+            anchorY = 2120,
+            anchorWidth = 140,
+            anchorHeight = 140,
+            menuWidth = 420,
+            menuHeight = 320,
+            gapPx = 20,
+            bounds = bounds,
+        )
+        assertTrue(bottomRight.openAbove)
+        assertTrue(bottomRight.alignEnd)
+        assertEquals(600, bottomRight.x)
+        assertEquals(1780, bottomRight.y)
+
+        // Bubble near top-left should open menu BELOW and align LEFT edge cleanly
+        val topLeft = com.example.service.floating.OverlayModelMenuMath.computePlacement(
+            anchorX = 40,
+            anchorY = 120,
+            anchorWidth = 140,
+            anchorHeight = 140,
+            menuWidth = 420,
+            menuHeight = 320,
+            gapPx = 20,
+            bounds = bounds,
+        )
+        assertTrue(!topLeft.openAbove)
+        assertTrue(!topLeft.alignEnd)
+        assertEquals(40, topLeft.x)
+        assertEquals(280, topLeft.y)
+    }
 }

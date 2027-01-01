@@ -15,6 +15,8 @@ sealed class EngineStatus {
         val language: String,
         val vadLoaded: Boolean,
         val vadPath: String?,
+        val availableLanguages: List<String> = emptyList(),
+        val selectedLanguage: String = "",
     ) : EngineStatus()
     data class Transcribing(val modelName: String) : EngineStatus()
     data class Error(val message: String) : EngineStatus()
@@ -48,6 +50,8 @@ interface SpeechRecognitionEngine {
         language: String,
         vadPath: String?,
     ): Result<Unit>
+
+    suspend fun setSelectedLanguage(languageCode: String)
 
     suspend fun unloadModel()
 

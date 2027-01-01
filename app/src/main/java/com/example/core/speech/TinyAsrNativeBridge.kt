@@ -3,13 +3,14 @@ package com.example.core.speech
 import android.os.Build
 
 /**
- * Direct JNI bindings to the real TinyASR C API (`third_party/tinyasr/include/tinyasr.h`,
- * https://github.com/dkaraush/tinyasr, GPL-3.0-or-later), built via CMake from
- * `app/src/main/cpp/tinyasr_jni.c` and `app/src/main/cpp/prebuilt/arm64-v8a/libtinyasr.a`
- * following https://github.com/ampl0/tinyasr.
+ * Direct JNI bindings to the real upstream TinyASR v10 C API
+ * (`third_party/tinyasr/include/tinyasr.h`, `tinylid.h`,
+ * https://github.com/dkaraush/tinyasr, Apache-2.0).
  *
- * Every call for a single loaded models pointer MUST run on the same dedicated thread
- * while a session or file pass is active. [TinyAsrSpeechEngine] enforces this.
+ * Supports TZF1–TZF7 (Zipformer and Zapformer, including Bangla `bn.tzf`,
+ * `gu-bn-pa-si-or-as.tzf`, `ar.tzf`, `hi-mr-ur.tzf`, `en-ru-uk.tzf`, etc.),
+ * Silero VAD v5 and v6, low-RAM streaming load via `tinyasr_load_file`,
+ * and optional `tinylid.bin` automatic language identification.
  */
 object TinyAsrNativeBridge {
     private const val LIBRARY_NAME = "tinyasr_jni"
@@ -33,13 +34,13 @@ object TinyAsrNativeBridge {
         loadError = error
     }
 
-    /** Returns the TinyASR format generation version (6 reads TZF1..TZF6). */
+    /** Returns the TinyASR library version (10 reads TZF1..TZF7 + Silero VAD v5/v6 + Zapformer). */
     external fun nativeVersion(): Int
 
-    /** Returns the last native load error message, or null. */
+    /** Returns the last native load/inference error message, or null. */
     external fun nativeGetLastError(): String?
 
-    /** Loads a `.tzf` pack and `silero_vad.onnx`; returns opaque handle or 0 on failure. */
+    /** Loads any `.tzf` pack and `silero_vad.onnx` directly from disk; returns handle or 0 on failure. */
     external fun nativeLoadPaths(modelPath: String, vadPath: String, threads: Int): Long
 
     external fun nativeFree(models: Long)
@@ -47,23 +48,30 @@ object TinyAsrNativeBridge {
     external fun nativeLangCount(models: Long): Int
     external fun nativeLang(models: Long, index: Int): String?
 
-    /** Pins the calling thread to the big cores; returns count (0: unknown). */
     external fun nativePinFast(): Int
     external fun nativeSetThreads(models: Long, threads: Int)
+    external fun nativeSetParaFile(models: Long, paraPath: String?): Boolean
 
-    // --- Streaming session API ---
-    external fun nativeSessionNew(models: Long, langs: String?, startLang: String?, beam: Int): Long
+    // --- Streaming session API (v10: single language per session) ---
+    external fun nativeSessionNew(models: Long, lang: String?, beam: Int, lowCpu: Boolean): Long
     external fun nativeSessionPush(session: Long, pcm: FloatArray, n: Int): String?
     external fun nativeSessionFinish(session: Long): String?
     external fun nativeSessionLang(session: Long): String?
     external fun nativeSessionFree(session: Long)
 
-    // --- Whole-utterance / file API (full-context beam pass) ---
-    external fun nativeFileNew(models: Long, pcm: FloatArray, n: Int, langs: String?, beam: Int): Long
+    // --- Chunked full-context file API (v10: push -> finish -> drain next) ---
+    external fun nativeFileNew(models: Long, lang: String?, beam: Int): Long
+    external fun nativeFilePush(file: Long, pcm: FloatArray, n: Int)
+    external fun nativeFileFinish(file: Long)
     external fun nativeFileNext(file: Long): String?
     external fun nativeFileLang(file: Long): String?
     external fun nativeFileProgress(file: Long): Float
     external fun nativeFileFree(file: Long)
+
+    // --- Optional tinylid automatic language identification ---
+    external fun nativeLidLoad(lidPath: String, vadPath: String?): Long
+    external fun nativeLidDetect(lid: Long, pcm: FloatArray, n: Int, candidates: String?): String?
+    external fun nativeLidFree(lid: Long)
 
     fun supportedAbisSummary(): String = Build.SUPPORTED_ABIS.joinToString(", ")
 }

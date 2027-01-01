@@ -4,6 +4,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,8 +27,10 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -50,6 +54,7 @@ import com.example.core.design.BadgeTone
 import com.example.core.design.SectionHeader
 import com.example.core.design.StatusBadge
 import com.example.core.design.VoxCard
+import com.example.core.design.pressScale
 import com.example.core.speech.EngineStatus
 import com.example.core.storage.CompatibilityStatus
 import com.example.core.storage.ModelFileType
@@ -66,6 +71,7 @@ fun ModelsScreen(
     onActivate: (ModelRecordEntity) -> Unit,
     onDeactivate: (ModelRecordEntity) -> Unit,
     onDelete: (ModelRecordEntity) -> Unit,
+    onSelectLanguage: (String) -> Unit,
 ) {
     var inspected by remember { mutableStateOf<ModelRecordEntity?>(null) }
     var replaceTarget by remember { mutableStateOf<ModelRecordEntity?>(null) }
@@ -130,26 +136,32 @@ fun ModelsScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                val importModelInteraction = remember { MutableInteractionSource() }
                 Button(
                     onClick = { importModelLauncher.launch(arrayOf("*/*")) },
                     enabled = !isImporting,
+                    interactionSource = importModelInteraction,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .pressScale(importModelInteraction)
                         .testTag("import_model_button"),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text("Import .tzf", maxLines = 1)
                 }
+                val importDepInteraction = remember { MutableInteractionSource() }
                 OutlinedButton(
                     onClick = { importDepLauncher.launch(arrayOf("*/*")) },
                     enabled = !isImporting,
+                    interactionSource = importDepInteraction,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .pressScale(importDepInteraction)
                         .testTag("import_vad_button"),
                 ) {
                     Icon(Icons.Rounded.Extension, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -174,10 +186,15 @@ fun ModelsScreen(
             }
         } else {
             items(speechModels, key = { it.id }) { item ->
+                val loadedReady = (engineStatus as? EngineStatus.Ready)?.takeIf {
+                    it.loadedModelPath == item.localFilePath
+                }
                 ModelItemCard(
                     record = item,
-                    isLoadedInEngine = engineStatus is EngineStatus.Ready &&
-                        engineStatus.loadedModelPath == item.localFilePath,
+                    isLoadedInEngine = loadedReady != null,
+                    availableLanguages = loadedReady?.availableLanguages.orEmpty(),
+                    selectedLanguage = loadedReady?.selectedLanguage.orEmpty(),
+                    onSelectLanguage = onSelectLanguage,
                     onInspect = { inspected = item },
                     onToggleActive = { if (item.isActive) onDeactivate(item) else onActivate(item) },
                     onReplace = {
@@ -310,6 +327,9 @@ fun ModelsScreen(
 private fun ModelItemCard(
     record: ModelRecordEntity,
     isLoadedInEngine: Boolean,
+    availableLanguages: List<String> = emptyList(),
+    selectedLanguage: String = "",
+    onSelectLanguage: (String) -> Unit = {},
     onInspect: () -> Unit,
     onToggleActive: () -> Unit,
     onReplace: () -> Unit,
@@ -380,6 +400,23 @@ private fun ModelItemCard(
         }
 
         Spacer(modifier = Modifier.height(10.dp))
+        if (availableLanguages.size > 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                availableLanguages.forEach { code ->
+                    FilterChip(
+                        selected = selectedLanguage.equals(code, ignoreCase = true),
+                        onClick = { onSelectLanguage(code) },
+                        label = { Text(code) },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

@@ -38,6 +38,7 @@ data class VoxFlowSettings(
     val audioFeedbackEnabled: Boolean = false,
     val saveHistoryEnabled: Boolean = true,
     val clipboardFallbackEnabled: Boolean = true,
+    val selectedModelLanguage: String? = null,
     val nativeInflightMarker: String? = null,
 )
 
@@ -68,6 +69,7 @@ class PreferencesRepository(context: Context) {
             audioFeedbackEnabled = prefs.getBoolean(KEY_AUDIO_FEEDBACK, false),
             saveHistoryEnabled = prefs.getBoolean(KEY_SAVE_HISTORY, true),
             clipboardFallbackEnabled = prefs.getBoolean(KEY_CLIPBOARD_FALLBACK, true),
+            selectedModelLanguage = prefs.getString(KEY_MODEL_LANG, null),
             nativeInflightMarker = prefs.getString(KEY_NATIVE_INFLIGHT, null),
         )
     }
@@ -145,6 +147,13 @@ class PreferencesRepository(context: Context) {
         it.copy(clipboardFallbackEnabled = enabled)
     }
 
+    fun setSelectedModelLanguage(languageCode: String?) = update {
+        val editor = prefs.edit()
+        if (languageCode.isNullOrBlank()) editor.remove(KEY_MODEL_LANG) else editor.putString(KEY_MODEL_LANG, languageCode)
+        editor.apply()
+        it.copy(selectedModelLanguage = languageCode?.takeIf { c -> c.isNotBlank() })
+    }
+
     /** Synchronously records an inflight native call marker (commit()) to detect native crashes across restarts. */
     fun setNativeInflightMarkerSync(marker: String?) {
         val editor = prefs.edit()
@@ -171,6 +180,7 @@ class PreferencesRepository(context: Context) {
         private const val KEY_AUDIO_FEEDBACK = "audio_feedback"
         private const val KEY_SAVE_HISTORY = "save_history"
         private const val KEY_CLIPBOARD_FALLBACK = "clipboard_fallback"
+        private const val KEY_MODEL_LANG = "selected_model_language"
         private const val KEY_NATIVE_INFLIGHT = "native_inflight_marker"
     }
 }

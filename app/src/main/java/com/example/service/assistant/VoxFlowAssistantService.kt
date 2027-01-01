@@ -20,17 +20,27 @@ import com.example.VoxFlowApplication
 import com.example.core.audio.AudioCaptureEngine
 import com.example.core.audio.CaptureStartResult
 import com.example.core.permissions.PermissionController
+import com.example.core.speech.EngineStatus
 import com.example.core.speech.TranscriptionResult
+import com.example.core.storage.CompatibilityStatus
+import com.example.core.storage.ModelFileType
+import com.example.core.storage.ModelRecordEntity
 import com.example.core.storage.TranscriptionMode
 import com.example.service.accessibility.InsertionResult
 import com.example.service.accessibility.TextInsertionController
+import com.example.service.floating.FloatingModelMenuItem
 import com.example.service.floating.FloatingOverlayController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
 
 /**
  * Single Foreground Service managing the VoxFlow floating assistant lifecycle.
@@ -49,6 +59,8 @@ class VoxFlowAssistantService : Service() {
     private lateinit var audioEngine: AudioCaptureEngine
     private lateinit var insertionController: TextInsertionController
     private var isForegroundStarted = false
+    private var cachedSpeechModels: List<ModelRecordEntity> = emptyList()
+    private var activeModelSwitchJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -77,6 +89,7 @@ class VoxFlowAssistantService : Service() {
             onConfirmRecording = { finishAndTranscribe() },
             onHideBubble = { hideBubbleKeepServiceAlive() },
             onCloseTranscriptBox = { returnToIdleFromTranscriptBox() },
+            onSelectModel = { modelId -> switchModelFromBubble(modelId) },
         )
 
         createNotificationChannel()
@@ -87,6 +100,33 @@ class VoxFlowAssistantService : Service() {
                     overlayController.updateWaveform(snap)
                 }
             }
+        }
+
+        // Keep the press-and-hold bubble menu automatically synced with all imported compatible speech models
+        serviceScope.launch {
+            container.modelRepository.models
+                .map { allModels ->
+                    allModels
+                        .filter { record ->
+                            record.parsedType == ModelFileType.SPEECH_MODEL &&
+                                record.parsedCompatibility != CompatibilityStatus.INCOMPATIBLE &&
+                                File(record.localFilePath).exists()
+                        }
+                        .sortedBy { it.displayName.lowercase(Locale.ROOT) }
+                }
+                .flowOn(Dispatchers.IO)
+                .collectLatest { speechModels ->
+                    cachedSpeechModels = speechModels
+                    overlayController.updateModelMenuItems(
+                        speechModels.map { record ->
+                            FloatingModelMenuItem(
+                                id = record.id,
+                                label = record.displayName,
+                                isActive = record.isActive,
+                            )
+                        },
+                    )
+                }
         }
     }
 
@@ -220,6 +260,52 @@ class VoxFlowAssistantService : Service() {
         }
     }
 
+    private fun switchModelFromBubble(modelId: Long) {
+        val target = cachedSpeechModels.firstOrNull { it.id == modelId } ?: return
+        val container = (application as VoxFlowApplication).container
+        val currentStatus = container.speechEngine.getEngineStatus()
+
+        if (activeModelSwitchJob?.isActive == true || currentStatus.isBusy) {
+            overlayController.showTransientMessage("Finish current task before switching")
+            return
+        }
+
+        if (target.isActive &&
+            currentStatus is EngineStatus.Ready &&
+            currentStatus.loadedModelPath == target.localFilePath
+        ) {
+            overlayController.showTransientMessage("${target.displayName} active")
+            return
+        }
+
+        activeModelSwitchJob?.cancel()
+        activeModelSwitchJob = serviceScope.launch {
+            val activatedResult = container.modelRepository.activateModel(target)
+            activatedResult.onSuccess { activated ->
+                if (container.speechEngine.getEngineStatus() is EngineStatus.Uninitialized) {
+                    container.speechEngine.initialize()
+                }
+                val activeVad = container.modelRepository.getActiveVadModel()
+                val loadResult = container.speechEngine.loadModel(
+                    modelPath = activated.localFilePath,
+                    modelName = activated.displayName,
+                    language = activated.language,
+                    vadPath = activeVad?.localFilePath,
+                )
+                loadResult.onSuccess {
+                    overlayController.showTransientMessage("Switched to ${activated.displayName}")
+                    AssistantStateHolder.update {
+                        it.copy(lastStatusMessage = "Switched to ${activated.displayName}.", lastError = null)
+                    }
+                }.onFailure { err ->
+                    overlayController.showTransientMessage(err.message ?: "Could not load ${activated.displayName}")
+                }
+            }.onFailure { err ->
+                overlayController.showTransientMessage(err.message ?: "Could not switch model")
+            }
+        }
+    }
+
     private fun finishAndTranscribe() {
         val durationMs = audioEngine.currentDurationMs
         val samples = audioEngine.stopAndCollect()
@@ -229,13 +315,17 @@ class VoxFlowAssistantService : Service() {
 
         val container = (application as VoxFlowApplication).container
         serviceScope.launch {
-            if (container.speechEngine.getEngineStatus() is com.example.core.speech.EngineStatus.Uninitialized) {
+            // Wait if a quick model switch from the bubble menu is still finishing
+            activeModelSwitchJob?.join()
+            if (container.speechEngine.getEngineStatus() is EngineStatus.Uninitialized) {
                 container.speechEngine.initialize()
             }
-            if (!container.speechEngine.getEngineStatus().isModelLoaded) {
-                val activeSpeech = container.modelRepository.getActiveSpeechModel()
+            val activeSpeech = container.modelRepository.getActiveSpeechModel()
+            val status = container.speechEngine.getEngineStatus()
+            val loadedPath = (status as? EngineStatus.Ready)?.loadedModelPath
+            if (activeSpeech != null && (!status.isModelLoaded || loadedPath != activeSpeech.localFilePath)) {
                 val activeVad = container.modelRepository.getActiveVadModel()
-                if (activeSpeech != null && activeVad != null) {
+                if (activeVad != null) {
                     container.speechEngine.loadModel(
                         modelPath = activeSpeech.localFilePath,
                         modelName = activeSpeech.displayName,

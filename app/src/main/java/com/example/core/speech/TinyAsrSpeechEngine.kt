@@ -11,8 +11,11 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * Thread-safe, offline-only [SpeechRecognitionEngine] backed by the real upstream
- * TinyASR Rust static library (`libtinyasr.a`) through [TinyAsrNativeBridge].
+ * Thread-safe, offline-only [SpeechRecognitionEngine] backed by upstream
+ * TinyASR v10 (`libtinyasr.a`) through [TinyAsrNativeBridge].
+ *
+ * Supports ALL TinyASR models (TZF1–TZF7, Zipformer and Zapformer architectures,
+ * Silero VAD v5 and v6, all 75 languages including Bangla `bn`).
  *
  * All native calls execute on one dedicated worker thread (`VoxFlow-TinyASR`)
  * because the tinyasr C API requires thread affinity per loaded models handle.
@@ -52,6 +55,9 @@ class TinyAsrSpeechEngine(
     @Volatile
     private var supportedLanguages: List<String> = emptyList()
 
+    @Volatile
+    private var activeLanguageCode: String = ""
+
     override fun getEngineStatus(): EngineStatus = _status.value
 
     override suspend fun initialize(): EngineStatus = withContext(nativeDispatcher) {
@@ -79,7 +85,7 @@ class TinyAsrSpeechEngine(
                 _status.value = err
                 return@withContext err
             }
-        engineVersion = "TinyASR v$version (TZF1–TZF$version)"
+        engineVersion = "TinyASR v$version (TZF1–TZF7)"
         val ready = EngineStatus.ReadyNoModel
         _status.value = ready
         ready
@@ -114,7 +120,6 @@ class TinyAsrSpeechEngine(
             return@withContext Result.failure(IllegalStateException(msg))
         }
 
-        // Unload any previously resident pack cleanly before loading the next one.
         unloadInternal()
 
         _status.value = EngineStatus.LoadingModel(modelName)
@@ -123,7 +128,7 @@ class TinyAsrSpeechEngine(
             val handle = TinyAsrNativeBridge.nativeLoadPaths(
                 modelPath = modelFile.absolutePath,
                 vadPath = validVad,
-                threads = 0, // Auto-selects big cores (clamped 1..4) in nativeLoadPaths
+                threads = 0, // Auto-selects big cores (clamped 1..4)
             )
             if (handle == 0L) {
                 val nativeErr = runCatching { TinyAsrNativeBridge.nativeGetLastError() }.getOrNull()
@@ -132,7 +137,7 @@ class TinyAsrSpeechEngine(
                 return@withContext Result.failure(IllegalStateException(msg))
             }
 
-            // Read actual language codes directly from the loaded .tzf model header
+            // Read exact language codes reported by the loaded .tzf header (e.g. ["bn"], ["en","ru","uk"], ["gu","bn",...])
             val langCount = TinyAsrNativeBridge.nativeLangCount(handle)
             val realLangs = buildList {
                 for (i in 0 until langCount) {
@@ -140,6 +145,13 @@ class TinyAsrSpeechEngine(
                 }
             }
             supportedLanguages = realLangs
+            val savedLang = preferences.settings.value.selectedModelLanguage
+            val chosen = resolveBestLanguage(realLangs, savedLang)
+            activeLanguageCode = chosen
+            if (chosen.isNotEmpty() && chosen != savedLang) {
+                preferences.setSelectedModelLanguage(chosen)
+            }
+
             val langSummary = if (realLangs.isNotEmpty()) realLangs.joinToString(", ") else language
 
             modelHandle = handle
@@ -148,14 +160,7 @@ class TinyAsrSpeechEngine(
             loadedLanguageSummary = langSummary
             loadedVadPath = validVad
 
-            _status.value = EngineStatus.Ready(
-                engineVersion = engineVersion,
-                loadedModelName = modelName,
-                loadedModelPath = modelFile.absolutePath,
-                language = langSummary,
-                vadLoaded = true,
-                vadPath = validVad,
-            )
+            _status.value = readyState()
             Result.success(Unit)
         } catch (t: Throwable) {
             val msg = "Native model load error: ${t.message ?: t::class.simpleName}"
@@ -163,6 +168,16 @@ class TinyAsrSpeechEngine(
             Result.failure(t)
         } finally {
             preferences.setNativeInflightMarkerSync(null)
+        }
+    }
+
+    override suspend fun setSelectedLanguage(languageCode: String) = withContext(nativeDispatcher) {
+        val match = supportedLanguages.firstOrNull { it.equals(languageCode, ignoreCase = true) }
+            ?: return@withContext
+        activeLanguageCode = match
+        preferences.setSelectedModelLanguage(match)
+        if (modelHandle != 0L) {
+            _status.value = readyState()
         }
     }
 
@@ -174,8 +189,9 @@ class TinyAsrSpeechEngine(
     }
 
     /**
-     * Runs real full-context offline inference using `tinyasr_file_new` + `tinyasr_file_next`
-     * (beam width 4, matching upstream TinyASR best accuracy for recorded utterances).
+     * Runs real full-context offline inference using the TinyASR v10 chunked file API
+     * (`tinyasr_file_new` -> `tinyasr_file_push` -> `tinyasr_file_finish` -> `tinyasr_file_next`),
+     * using beam width 4 and a bounded sliding window (~2–3 MiB RAM).
      */
     override suspend fun transcribe(pcm16kMonoFloat: FloatArray): TranscriptionResult =
         withContext(nativeDispatcher) {
@@ -197,6 +213,7 @@ class TinyAsrSpeechEngine(
                 )
             }
 
+            val lang = resolveBestLanguage(supportedLanguages, activeLanguageCode).ifBlank { null }
             _status.value = EngineStatus.Transcribing(loadedModelName)
             preferences.setNativeInflightMarkerSync("transcribe:$loadedModelName")
             val startMs = System.currentTimeMillis()
@@ -204,40 +221,45 @@ class TinyAsrSpeechEngine(
             try {
                 fileHandle = TinyAsrNativeBridge.nativeFileNew(
                     models = handle,
-                    pcm = pcm16kMonoFloat,
-                    n = pcm16kMonoFloat.size,
-                    langs = null, // Let model search its own language(s)
+                    lang = lang,
                     beam = DEFAULT_BEAM,
                 )
                 if (fileHandle == 0L) {
-                    return@withContext TranscriptionResult.Failure("tinyasr_file_new failed to initialize inference pass.")
+                    val nativeErr = runCatching { TinyAsrNativeBridge.nativeGetLastError() }.getOrNull()
+                    val msg = nativeErr ?: "tinyasr_file_new failed to initialize inference."
+                    _status.value = readyState()
+                    return@withContext TranscriptionResult.Failure(msg)
                 }
 
+                // Push audio in ~1s chunks so peak memory stays minimal on long utterances
+                val chunkSize = SAMPLE_RATE_HZ
                 val sb = StringBuilder()
-                var detectedLang = loadedLanguageSummary
-                while (true) {
-                    val pieceJson = TinyAsrNativeBridge.nativeFileNext(fileHandle) ?: break
-                    val pieceText = parseWordsJson(pieceJson)
-                    if (pieceText.isNotEmpty()) {
-                        if (sb.isNotEmpty()) sb.append(' ')
-                        sb.append(pieceText)
+                var offset = 0
+                var detectedLang = lang ?: loadedLanguageSummary
+
+                while (offset < pcm16kMonoFloat.size) {
+                    val count = minOf(chunkSize, pcm16kMonoFloat.size - offset)
+                    val slice = if (offset == 0 && count == pcm16kMonoFloat.size) {
+                        pcm16kMonoFloat
+                    } else {
+                        pcm16kMonoFloat.copyOfRange(offset, offset + count)
                     }
-                    TinyAsrNativeBridge.nativeFileLang(fileHandle)?.takeIf { it.isNotBlank() }?.let {
-                        detectedLang = it
-                    }
+                    TinyAsrNativeBridge.nativeFilePush(fileHandle, slice, count)
+                    drainReadyPieces(fileHandle, sb)
+                    offset += count
+                }
+
+                TinyAsrNativeBridge.nativeFileFinish(fileHandle)
+                drainReadyPieces(fileHandle, sb)
+
+                TinyAsrNativeBridge.nativeFileLang(fileHandle)?.takeIf { it.isNotBlank() }?.let {
+                    detectedLang = it
                 }
 
                 val finalText = sb.toString().trim()
                 val elapsed = (System.currentTimeMillis() - startMs).coerceAtLeast(1L)
 
-                _status.value = EngineStatus.Ready(
-                    engineVersion = engineVersion,
-                    loadedModelName = loadedModelName,
-                    loadedModelPath = loadedModelPath,
-                    language = loadedLanguageSummary,
-                    vadLoaded = loadedVadPath != null,
-                    vadPath = loadedVadPath,
-                )
+                _status.value = readyState()
 
                 if (finalText.isEmpty()) {
                     TranscriptionResult.Failure("No speech was detected in the recording.")
@@ -262,6 +284,28 @@ class TinyAsrSpeechEngine(
             }
         }
 
+    private fun drainReadyPieces(fileHandle: Long, out: StringBuilder) {
+        while (true) {
+            val pieceJson = TinyAsrNativeBridge.nativeFileNext(fileHandle) ?: break
+            val pieceText = parseWordsJson(pieceJson)
+            if (pieceText.isNotEmpty()) {
+                if (out.isNotEmpty() && !pieceText.startsWith('\n')) out.append(' ')
+                out.append(pieceText)
+            }
+        }
+    }
+
+    private fun readyState(): EngineStatus.Ready = EngineStatus.Ready(
+        engineVersion = engineVersion,
+        loadedModelName = loadedModelName,
+        loadedModelPath = loadedModelPath,
+        language = if (activeLanguageCode.isNotEmpty()) activeLanguageCode else loadedLanguageSummary,
+        vadLoaded = loadedVadPath != null,
+        vadPath = loadedVadPath,
+        availableLanguages = supportedLanguages,
+        selectedLanguage = activeLanguageCode,
+    )
+
     override suspend fun release() = withContext(nativeDispatcher) {
         unloadInternal()
         if (TinyAsrNativeBridge.isNativeLibraryLoaded) {
@@ -280,15 +324,23 @@ class TinyAsrSpeechEngine(
         loadedLanguageSummary = ""
         loadedVadPath = null
         supportedLanguages = emptyList()
+        activeLanguageCode = ""
     }
 
     companion object {
         const val SAMPLE_RATE_HZ = 16_000
         private const val DEFAULT_BEAM = 4
 
+        internal fun resolveBestLanguage(available: List<String>, preferred: String?): String {
+            if (available.isEmpty()) return ""
+            if (!preferred.isNullOrBlank()) {
+                available.firstOrNull { it.equals(preferred, ignoreCase = true) }?.let { return it }
+            }
+            return available.first()
+        }
+
         /**
-         * Joins a `tinyasr_file_next` JSON word array `[{"text":"...","start":..,"end":..,"join":..}]`,
-         * matching upstream `ampl0/tinyasr` `Transcript.join()`.
+         * Joins a `tinyasr_file_next` JSON word array `[{"text":"...","start":..,"end":..,"join":..}]`.
          */
         internal fun parseWordsJson(json: String?): String {
             if (json.isNullOrBlank() || json.length <= 2) return ""

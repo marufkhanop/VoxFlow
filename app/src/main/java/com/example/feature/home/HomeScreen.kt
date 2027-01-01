@@ -3,6 +3,8 @@ package com.example.feature.home
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,13 +33,16 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +59,7 @@ import com.example.core.design.SectionHeader
 import com.example.core.design.StatusBadge
 import com.example.core.design.VoxCard
 import com.example.core.design.VoxDivider
+import com.example.core.design.pressScale
 import com.example.core.permissions.PermissionSnapshot
 import com.example.core.speech.EngineStatus
 import com.example.core.storage.ModelFileType
@@ -75,6 +81,7 @@ fun HomeScreen(
     onOpenPermissions: () -> Unit,
     onOpenModels: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSelectLanguage: (String) -> Unit,
 ) {
     val activeSpeechModel = models.firstOrNull {
         it.parsedType == ModelFileType.SPEECH_MODEL && it.isActive
@@ -206,11 +213,14 @@ fun HomeScreen(
 
                 when (assistantState.phase) {
                     AssistantPhase.STOPPED -> {
+                        val startInteraction = remember { MutableInteractionSource() }
                         Button(
                             onClick = onStartFloatingAssistant,
+                            interactionSource = startInteraction,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .pressScale(startInteraction)
                                 .testTag("start_floating_assistant_button"),
                             shape = RoundedCornerShape(12.dp),
                         ) {
@@ -226,11 +236,14 @@ fun HomeScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
+                        val notifInteraction = remember { MutableInteractionSource() }
                         OutlinedButton(
                             onClick = onActivateNotificationOnly,
+                            interactionSource = notifInteraction,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
+                                .pressScale(notifInteraction)
                                 .testTag("start_notification_button"),
                             shape = RoundedCornerShape(12.dp),
                         ) {
@@ -372,9 +385,13 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
+                    val activeLangLabel = when (engineStatus) {
+                        is EngineStatus.Ready -> engineStatus.selectedLanguage.ifBlank { engineStatus.language }
+                        else -> activeSpeechModel?.language ?: "—"
+                    }
                     MetricPair(
                         label = "Language",
-                        value = activeSpeechModel?.language ?: "—",
+                        value = activeLangLabel,
                         modifier = Modifier.weight(1f),
                     )
                     MetricPair(
@@ -387,6 +404,23 @@ fun HomeScreen(
                         },
                         modifier = Modifier.weight(1f),
                     )
+                }
+                if (engineStatus is EngineStatus.Ready && engineStatus.availableLanguages.size > 1) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        engineStatus.availableLanguages.forEach { code ->
+                            FilterChip(
+                                selected = engineStatus.selectedLanguage.equals(code, ignoreCase = true),
+                                onClick = { onSelectLanguage(code) },
+                                label = { Text(code) },
+                            )
+                        }
+                    }
                 }
             }
         }

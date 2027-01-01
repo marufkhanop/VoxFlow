@@ -41,14 +41,19 @@ class ModelStorageRepository(
             val lower = originalName.lowercase(Locale.ROOT)
             val inferredType = ModelValidator.classifyByName(originalName)
 
+            val lowerNoGz = lower.removeSuffix(".gz")
             if (expectedCategory == ModelFileType.SPEECH_MODEL && inferredType != ModelFileType.SPEECH_MODEL) {
                 return@withContext ImportResult.Failure(
                     "\"$originalName\" is not a .tzf or .tzf.gz speech model. Import dependencies separately.",
                 )
             }
-            if (expectedCategory == ModelFileType.VAD_MODEL && !lower.endsWith(".onnx") && !lower.endsWith(".bin")) {
+            if (expectedCategory == ModelFileType.VAD_MODEL &&
+                !lowerNoGz.endsWith(".onnx") &&
+                !lowerNoGz.endsWith(".bin") &&
+                !lowerNoGz.endsWith(".tpar")
+            ) {
                 return@withContext ImportResult.Failure(
-                    "\"$originalName\" is not a compatible .onnx VAD model or .bin dependency.",
+                    "\"$originalName\" is not a compatible .onnx(.gz) VAD model or .bin(.gz)/.tpar dependency.",
                 )
             }
 
@@ -77,11 +82,11 @@ class ModelStorageRepository(
                     }
                 }
 
-                // Safely decompress .tzf.gz into .tzf so TinyASR native loader can read it directly.
+                // Safely decompress any gzipped TinyASR file (.tzf.gz, .onnx.gz, .bin.gz, .tpar.gz) so native loader reads directly.
                 val preparedFile: File
                 val finalFileName: String
-                if (lower.endsWith(".tzf.gz") && ModelValidator.isGzipFile(tempFile)) {
-                    val decompressedName = sanitizeFileName(originalName.removeSuffix(".gz"))
+                if (lower.endsWith(".gz") && ModelValidator.isGzipFile(tempFile)) {
+                    val decompressedName = sanitizeFileName(originalName.replace(Regex("\\.gz$", RegexOption.IGNORE_CASE), ""))
                     val decompressed = File(context.cacheDir, "decomp_${System.currentTimeMillis()}_$decompressedName")
                     decompressGzipSafely(tempFile, decompressed, maxOutputBytes = 512L * 1024L * 1024L)
                     tempFile.delete()

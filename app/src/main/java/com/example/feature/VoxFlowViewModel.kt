@@ -247,12 +247,19 @@ class VoxFlowViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun selectModelLanguage(languageCode: String) {
+        viewModelScope.launch {
+            container.speechEngine.setSelectedLanguage(languageCode)
+            emitMessage("Recognition language set to $languageCode")
+        }
+    }
+
     fun setThemeMode(mode: ThemeMode) = container.preferences.setThemeMode(mode)
     fun setTranscriptionMode(mode: TranscriptionMode) = container.preferences.setTranscriptionMode(mode)
     fun setBubbleSizeDp(sizeDp: Float) = container.preferences.setBubbleSizeDp(sizeDp)
     fun resetBubblePosition() {
         container.preferences.resetBubblePosition()
-        emitMessage("Bubble position reset.")
+        emitMessage("Bubble position reset")
     }
     fun setAnimationIntensity(intensity: AnimationIntensity) = container.preferences.setAnimationIntensity(intensity)
     fun setWaveformSensitivity(sensitivity: Float) = container.preferences.setWaveformSensitivity(sensitivity)

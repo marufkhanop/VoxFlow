@@ -1,10 +1,11 @@
 /*
  * JNI bridge between com.example.core.speech.TinyAsrNativeBridge and the real
- * tinyasr C API (https://github.com/dkaraush/tinyasr, GPL-3.0-or-later),
- * adapted from ampl0/tinyasr (app/src/main/cpp/tinyasr_jni.c).
+ * upstream tinyasr v10 C API (https://github.com/dkaraush/tinyasr, Apache-2.0).
  *
- * Unlike Telegram's monolithic libtmessages.so, this library has no JNI_OnLoad
- * and no dependency on Telegram classes.
+ * Supports ALL TinyASR model generations (TZF1–TZF7), both Zipformer and Zapformer
+ * architectures (including Bangla `bn.tzf`, `gu-bn-pa-si-or-as.tzf`, `ar.tzf`,
+ * `hi-mr-ur.tzf`, `en-ru-uk.tzf`, etc.), Silero VAD v5 and v6, streaming file
+ * decoding via `tinyasr_load_file`, and optional `tinylid` language detection.
  *
  * All calls for one models object must come from the same thread while a
  * session or file of it is running; TinyAsrSpeechEngine serializes them.
@@ -20,8 +21,9 @@
 #include <string.h>
 
 #include "tinyasr.h"
+#include "tinylid.h"
 
-static _Thread_local char g_last_error[320] = {0};
+static _Thread_local char g_last_error[512] = {0};
 
 static void set_error(const char *msg) {
     if (msg == NULL) {
@@ -60,7 +62,6 @@ static int pin_to_big_cores(void) {
 #endif
 }
 
-/* Reads a whole file into memory; NULL on failure. *len receives bytes read. */
 static uint8_t *read_file(const char *path, size_t *len) {
     *len = 0;
     if (path == NULL) return NULL;
@@ -103,6 +104,16 @@ static char *dup_utf(JNIEnv *env, jstring s) {
     return d;
 }
 
+static const char *resolve_single_lang(const tinyasr_models *m, const char *requested) {
+    if (requested != NULL && requested[0] != '\0') {
+        return requested;
+    }
+    if (m != NULL && tinyasr_lang_count(m) > 0) {
+        return tinyasr_lang(m, 0);
+    }
+    return NULL;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_example_core_speech_TinyAsrNativeBridge_nativeVersion(JNIEnv *env, jclass clazz) {
     (void)env;
@@ -117,7 +128,10 @@ Java_com_example_core_speech_TinyAsrNativeBridge_nativeGetLastError(JNIEnv *env,
     return (*env)->NewStringUTF(env, g_last_error);
 }
 
-/* Loads a .tzf pack and silero_vad.onnx; returns opaque handle or 0 on failure. */
+/*
+ * Loads any .tzf pack (TZF1–TZF7, Zipformer or Zapformer) and silero_vad.onnx (v5 or v6)
+ * directly from disk using tinyasr_load_file so the raw file buffer is not duplicated in RAM.
+ */
 JNIEXPORT jlong JNICALL
 Java_com_example_core_speech_TinyAsrNativeBridge_nativeLoadPaths(
     JNIEnv *env, jclass clazz, jstring modelPath, jstring vadPath, jint threads) {
@@ -125,33 +139,27 @@ Java_com_example_core_speech_TinyAsrNativeBridge_nativeLoadPaths(
     set_error(NULL);
     char *mp = dup_utf(env, modelPath);
     char *vp = dup_utf(env, vadPath);
-    size_t mn = 0, vn = 0;
-    uint8_t *mb = read_file(mp, &mn);
-    uint8_t *vb = read_file(vp, &vn);
-    free(mp);
-    free(vp);
-
     tinyasr_models *m = NULL;
-    if (mb == NULL) {
-        set_error("Could not read TinyASR .tzf model file.");
-        __android_log_print(ANDROID_LOG_ERROR, "tinyasr", "cannot read model file");
-    } else if (vb == NULL) {
-        set_error("Could not read silero_vad.onnx file. Both .tzf and silero_vad.onnx are required by tinyasr_load.");
-        __android_log_print(ANDROID_LOG_ERROR, "tinyasr", "cannot read VAD file");
+
+    if (mp == NULL || mp[0] == '\0') {
+        set_error("Model path is empty.");
+    } else if (vp == NULL || vp[0] == '\0') {
+        set_error("Silero VAD path is empty. Both .tzf and silero_vad.onnx are required.");
     } else {
-        char err[256] = {0};
-        m = tinyasr_load(mb, mn, vb, vn, err, sizeof err);
+        char err[512] = {0};
+        m = tinyasr_load_file(mp, vp, err, sizeof err);
         if (m == NULL) {
             if (err[0] != '\0') {
                 set_error(err);
-                __android_log_print(ANDROID_LOG_ERROR, "tinyasr", "tinyasr_load: %s", err);
+                __android_log_print(ANDROID_LOG_ERROR, "tinyasr", "tinyasr_load_file: %s", err);
             } else {
-                set_error("tinyasr_load failed without an error message.");
+                set_error("tinyasr_load_file failed without an error message.");
             }
         }
     }
-    free(mb);
-    free(vb);
+
+    free(mp);
+    free(vp);
 
     if (m != NULL) {
         int big = pin_to_big_cores();
@@ -205,18 +213,39 @@ Java_com_example_core_speech_TinyAsrNativeBridge_nativeSetThreads(JNIEnv *env, j
     tinyasr_set_threads((tinyasr_models *)(intptr_t)m, (uint32_t)(n < 1 ? 1 : n));
 }
 
-/* ---- streaming ---------------------------------------------------------- */
+JNIEXPORT jboolean JNICALL
+Java_com_example_core_speech_TinyAsrNativeBridge_nativeSetParaFile(
+    JNIEnv *env, jclass clazz, jlong m, jstring paraPath) {
+    (void)clazz;
+    set_error(NULL);
+    if (m == 0) return JNI_FALSE;
+    char *pp = dup_utf(env, paraPath);
+    char err[256] = {0};
+    int ok = tinyasr_set_para_file((tinyasr_models *)(intptr_t)m, pp, err, sizeof err);
+    free(pp);
+    if (!ok && err[0] != '\0') set_error(err);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+/* ---- streaming session (v10: single language per session) --------------- */
 
 JNIEXPORT jlong JNICALL
 Java_com_example_core_speech_TinyAsrNativeBridge_nativeSessionNew(
-    JNIEnv *env, jclass clazz, jlong m, jstring langs, jstring startLang, jint beam) {
+    JNIEnv *env, jclass clazz, jlong m, jstring lang, jint beam, jboolean lowCpu) {
     (void)clazz;
-    char *l = dup_utf(env, langs);
-    char *s = dup_utf(env, startLang);
+    set_error(NULL);
+    if (m == 0) return 0;
+    const tinyasr_models *models = (const tinyasr_models *)(intptr_t)m;
+    char *l = dup_utf(env, lang);
+    const char *useLang = resolve_single_lang(models, l);
+    char err[512] = {0};
     tinyasr_session *session = tinyasr_session_new(
-        (const tinyasr_models *)(intptr_t)m, l, s, NULL, (uint32_t)beam);
+        models, useLang, NULL, (uint32_t)beam, lowCpu ? 1 : 0, err, sizeof err);
+    if (session == NULL && err[0] != '\0') {
+        set_error(err);
+        __android_log_print(ANDROID_LOG_ERROR, "tinyasr", "tinyasr_session_new: %s", err);
+    }
     free(l);
-    free(s);
     return (jlong)(intptr_t)session;
 }
 
@@ -256,21 +285,44 @@ Java_com_example_core_speech_TinyAsrNativeBridge_nativeSessionFree(JNIEnv *env, 
     tinyasr_session_free((tinyasr_session *)(intptr_t)s);
 }
 
-/* ---- whole file / utterance --------------------------------------------- */
+/* ---- whole file / utterance (v10: push chunks -> finish -> drain next) -- */
 
 JNIEXPORT jlong JNICALL
 Java_com_example_core_speech_TinyAsrNativeBridge_nativeFileNew(
-    JNIEnv *env, jclass clazz, jlong m, jfloatArray pcm, jint n, jstring langs, jint beam) {
+    JNIEnv *env, jclass clazz, jlong m, jstring lang, jint beam) {
     (void)clazz;
-    if (m == 0 || pcm == NULL || n <= 0) return 0;
-    jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
-    if (p == NULL) return 0;
-    char *l = dup_utf(env, langs);
-    tinyasr_file *f = tinyasr_file_new(
-        (const tinyasr_models *)(intptr_t)m, p, (size_t)n, l, (uint32_t)beam);
+    set_error(NULL);
+    if (m == 0) return 0;
+    const tinyasr_models *models = (const tinyasr_models *)(intptr_t)m;
+    char *l = dup_utf(env, lang);
+    const char *useLang = resolve_single_lang(models, l);
+    char err[512] = {0};
+    tinyasr_file *f = tinyasr_file_new(models, useLang, (uint32_t)beam, err, sizeof err);
+    if (f == NULL && err[0] != '\0') {
+        set_error(err);
+        __android_log_print(ANDROID_LOG_ERROR, "tinyasr", "tinyasr_file_new: %s", err);
+    }
     free(l);
-    (*env)->ReleaseFloatArrayElements(env, pcm, p, JNI_ABORT);
     return (jlong)(intptr_t)f;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_core_speech_TinyAsrNativeBridge_nativeFilePush(
+    JNIEnv *env, jclass clazz, jlong f, jfloatArray pcm, jint n) {
+    (void)clazz;
+    if (f == 0 || pcm == NULL || n <= 0) return;
+    jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
+    if (p == NULL) return;
+    tinyasr_file_push((tinyasr_file *)(intptr_t)f, p, (size_t)n);
+    (*env)->ReleaseFloatArrayElements(env, pcm, p, JNI_ABORT);
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_core_speech_TinyAsrNativeBridge_nativeFileFinish(JNIEnv *env, jclass clazz, jlong f) {
+    (void)env;
+    (void)clazz;
+    if (f == 0) return;
+    tinyasr_file_finish((tinyasr_file *)(intptr_t)f);
 }
 
 JNIEXPORT jstring JNICALL
@@ -301,4 +353,64 @@ Java_com_example_core_speech_TinyAsrNativeBridge_nativeFileFree(JNIEnv *env, jcl
     (void)env;
     (void)clazz;
     tinyasr_file_free((tinyasr_file *)(intptr_t)f);
+}
+
+/* ---- optional tinylid language identification --------------------------- */
+
+JNIEXPORT jlong JNICALL
+Java_com_example_core_speech_TinyAsrNativeBridge_nativeLidLoad(
+    JNIEnv *env, jclass clazz, jstring lidPath, jstring vadPath) {
+    (void)clazz;
+    set_error(NULL);
+    char *lp = dup_utf(env, lidPath);
+    char *vp = dup_utf(env, vadPath);
+    size_t ln = 0, vn = 0;
+    uint8_t *lb = read_file(lp, &ln);
+    uint8_t *vb = vp != NULL ? read_file(vp, &vn) : NULL;
+    free(lp);
+    free(vp);
+
+    TinylidModel *lid = NULL;
+    if (lb != NULL) {
+        lid = tinylid_load(lb, ln);
+        if (lid != NULL && vb != NULL) {
+            tinylid_set_vad(lid, vb, vn);
+        }
+        if (lid != NULL) {
+            int big = pin_to_big_cores();
+            int t = big > 0 ? big : 2;
+            if (t > 4) t = 4;
+            tinylid_set_threads(lid, (uint32_t)t);
+        }
+    }
+    free(lb);
+    free(vb);
+    return (jlong)(intptr_t)lid;
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_example_core_speech_TinyAsrNativeBridge_nativeLidDetect(
+    JNIEnv *env, jclass clazz, jlong lid, jfloatArray pcm, jint n, jstring candidates) {
+    (void)clazz;
+    if (lid == 0 || pcm == NULL || n <= 0) return NULL;
+    jfloat *p = (*env)->GetFloatArrayElements(env, pcm, NULL);
+    if (p == NULL) return NULL;
+    char *cand = dup_utf(env, candidates);
+    char langOut[64] = {0};
+    float prob = 0.0f;
+    int32_t res = tinylid_detect(
+        (const TinylidModel *)(intptr_t)lid, p, (size_t)n, cand, langOut, sizeof langOut, &prob);
+    free(cand);
+    (*env)->ReleaseFloatArrayElements(env, pcm, p, JNI_ABORT);
+    if (res == 1 && langOut[0] != '\0') {
+        return (*env)->NewStringUTF(env, langOut);
+    }
+    return NULL;
+}
+
+JNIEXPORT void JNICALL
+Java_com_example_core_speech_TinyAsrNativeBridge_nativeLidFree(JNIEnv *env, jclass clazz, jlong lid) {
+    (void)env;
+    (void)clazz;
+    tinylid_free((TinylidModel *)(intptr_t)lid);
 }

@@ -23,4 +23,7 @@
     <string name="overlay_cd_drag_transcript">Drag transcript box</string>
     <string name="overlay_transcript_title">Transcript</string>
     <string name="overlay_transcript_copied">Copied to clipboard</string>
+    <string name="overlay_model_menu_title">MODEL</string>
+    <string name="overlay_model_menu_empty">No models imported</string>
+    <string name="overlay_cd_model_menu">Model switcher menu</string>
 </resources>
