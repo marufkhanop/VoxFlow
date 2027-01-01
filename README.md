@@ -241,6 +241,7 @@ Alternatively, use the floating transcript box and copy the text manually.
 - [Download Models — Release v2.1](https://github.com/ampl0/tinyasr/releases/tag/v2.1)
 - [TinyASR GitHub Repository](https://github.com/ampl0/tinyasr)
 - [Official TinyASR Hugging Face Repository](https://huggingface.co/TelegramMessenger/TinyASR)
+  - [Official TinyASR Hugging Face Models](https://huggingface.co/TelegramMessenger/TinyASR/tree/main/models)
 
 ---
 
